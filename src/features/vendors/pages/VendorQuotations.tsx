@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { AppHeader } from "@/components/navigation/Navbar";
 import { Button } from "@/components/ui/button";
-import { Badge, StatusBadge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/ui/badge";
 import { SearchInput } from "@/components/ui/search-input";
 import { toast } from "sonner";
 import { apiClient } from "@/api/client";
@@ -25,111 +25,6 @@ interface QuotationItem {
   dateSubmitted: string;
 }
 
-interface BidOption {
-  id: string;
-  vendorPartner: string;
-  amount: string;
-  isRecommended?: boolean;
-  complianceRating: string;
-  emergencyResp: string;
-  certifications: string;
-  supportAvailability: string;
-}
-
-const QUOTATIONS: QuotationItem[] = [
-  {
-    id: "QT-8802",
-    recordId: "QT-8802",
-    vendorPartner: "Apex Elevator Co.",
-    serviceRequested: "ASME Annual Inspection",
-    totalAmount: "$12,400",
-    revisions: "v1",
-    status: "submitted",
-    dateSubmitted: "Oct 12, 2026",
-  },
-  {
-    id: "QT-8803",
-    recordId: "QT-8803",
-    vendorPartner: "Elevator Systems Inc.",
-    serviceRequested: "ASME Annual Inspection",
-    totalAmount: "$14,100",
-    revisions: "v2",
-    status: "under_review",
-    dateSubmitted: "Oct 11, 2026",
-  },
-  {
-    id: "QT-8804",
-    recordId: "QT-8804",
-    vendorPartner: "Lift Tech Partners",
-    serviceRequested: "ASME Annual Inspection",
-    totalAmount: "$11,900",
-    revisions: "v1",
-    status: "under_review",
-    dateSubmitted: "Oct 10, 2026",
-  },
-  {
-    id: "QT-8750",
-    recordId: "QT-8750",
-    vendorPartner: "Pro HVAC Solutions",
-    serviceRequested: "Chiller Overhaul",
-    totalAmount: "$8,500",
-    revisions: "v3",
-    status: "accepted",
-    dateSubmitted: "Oct 01, 2026",
-  },
-  {
-    id: "QT-8742",
-    recordId: "QT-8742",
-    vendorPartner: "Reliable Plumbing",
-    serviceRequested: "Restroom Renovation",
-    totalAmount: "$24,000",
-    revisions: "v1",
-    status: "under_review",
-    dateSubmitted: "Sep 28, 2026",
-  },
-  {
-    id: "QT-8611",
-    recordId: "QT-8611",
-    vendorPartner: "Vanguard Electrical",
-    serviceRequested: "Substation Repair",
-    totalAmount: "$16,500",
-    revisions: "v2",
-    status: "expired",
-    dateSubmitted: "Sep 15, 2026",
-  },
-];
-
-const COMPARISON_BIDS: BidOption[] = [
-  {
-    id: "QT-8802",
-    vendorPartner: "Apex Elevator Co.",
-    amount: "$12,400",
-    isRecommended: true,
-    complianceRating: "98% compliance rating",
-    emergencyResp: "15 min emergency resp.",
-    certifications: "ASME QEI-1",
-    supportAvailability: "24/7 Phone & App",
-  },
-  {
-    id: "QT-8803",
-    vendorPartner: "Elevator Systems Inc.",
-    amount: "$14,100",
-    complianceRating: "95% compliance rating",
-    emergencyResp: "30 min emergency resp.",
-    certifications: "ASME QEI-1",
-    supportAvailability: "24/7 Phone Line Only",
-  },
-  {
-    id: "QT-8804",
-    vendorPartner: "Lift Tech Partners",
-    amount: "$11,900",
-    complianceRating: "91% compliance rating",
-    emergencyResp: "45 min emergency resp.",
-    certifications: "No QEI-1 logged",
-    supportAvailability: "Business Hours Only",
-  },
-];
-
 export function VendorQuotations() {
   const { canManageVendors } = useRoleAccess();
   const location = useLocation();
@@ -144,7 +39,7 @@ export function VendorQuotations() {
         Array<{
           _id: string;
           quotationNumber: string;
-          vendorApplicationId: string;
+          vendorApplicationId?: string;
           vendorId: string | { _id: string; name?: string };
           workOrderId: string | { _id: string; title?: string };
           totalMinor: number;
@@ -261,6 +156,7 @@ export function VendorQuotations() {
                 <tr className="border-b border-border bg-muted/30 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                   <th className="px-6 py-3.5">Quotation #</th>
                   <th className="px-6 py-3.5">Vendor Partner</th>
+                  <th className="px-6 py-3.5">Service Requested</th>
                   <th className="px-6 py-3.5">Total Amount</th>
                   <th className="px-6 py-3.5">Revisions</th>
                   <th className="px-6 py-3.5">Status</th>
@@ -310,7 +206,16 @@ export function VendorQuotations() {
                             </>
                           )}
                           {q.status === "accepted" && (
-                            <Button size="sm" onClick={() => void awardVendor(q)}>
+                            <Button
+                              size="sm"
+                              disabled={!q.vendorApplicationId}
+                              title={
+                                q.vendorApplicationId
+                                  ? undefined
+                                  : "This quotation has no linked vendor application."
+                              }
+                              onClick={() => void awardVendor(q)}
+                            >
                               Award Vendor
                             </Button>
                           )}
