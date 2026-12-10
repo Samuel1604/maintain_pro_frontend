@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowLeft,
   Loader2,
@@ -54,6 +54,12 @@ export function CreateServiceRequest({
   onComplete?: () => void;
 }) {
   const navigate = useNavigate();
+  const routerLocation = useLocation();
+  const quickRequest = (
+    routerLocation.state as {
+      quickRequest?: { category?: string; location?: string; problem?: string };
+    } | null
+  )?.quickRequest;
   const path = usePortalPath("service-requests");
   const user = useAuthStore((state) => state.user);
 
@@ -70,10 +76,12 @@ export function CreateServiceRequest({
     locationId: "",
     assetId: "",
     title: "",
-    description: "",
-    serviceCategory: "",
+    description: quickRequest?.problem ?? "",
+    serviceCategory:
+      quickRequest?.category === "doors" ? "security" : (quickRequest?.category ?? ""),
     priority: "medium" as CreateServiceRequestInput["priority"],
   });
+  const [locationDetails, setLocationDetails] = useState(quickRequest?.location ?? "");
 
   const [attachments, setAttachments] = useState<AttachmentFile[]>([]);
   const [createdRequestId, setCreatedRequestId] = useState<string | null>(null);
@@ -192,7 +200,12 @@ export function CreateServiceRequest({
           ...form,
           organizationId: user?.organizationId || "",
           title: form.title.trim(),
-          description: form.description.trim(),
+          description: [
+            form.description.trim(),
+            locationDetails.trim() ? `Specific location: ${locationDetails.trim()}` : "",
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
         });
 
         requestId =
@@ -363,6 +376,7 @@ export function CreateServiceRequest({
                     serviceCategory: "",
                     priority: "medium",
                   });
+                  setLocationDetails("");
                   setAttachments([]);
                   setErrors({});
                 }}
@@ -479,6 +493,19 @@ export function CreateServiceRequest({
               </Select>
               <FieldError id="locationId-error" message={errors.locationId} />
             </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="specific-location-details">Specific Location Details (optional)</Label>
+            <Input
+              id="specific-location-details"
+              value={locationDetails}
+              onChange={(event) => setLocationDetails(event.target.value)}
+              placeholder="e.g. Conference Room B"
+            />
+            <p className="text-xs text-muted-foreground">
+              Add a room or area within the selected location.
+            </p>
           </div>
 
           <div className="space-y-2">

@@ -52,9 +52,11 @@ export function StaffDashboard() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    // The dashboard shortcut does not have enough fields to create a request safely.
-    // Send the staff member to the full validated request form instead of discarding input.
-    navigate(`${serviceRequestsPath}/new`);
+    navigate(`${serviceRequestsPath}/new`, {
+      state: {
+        quickRequest: { category, location, problem },
+      },
+    });
   };
 
   return (
