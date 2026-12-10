@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { Search } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -40,12 +40,31 @@ export interface OpportunityRow {
   status: "open" | "completed" | "cancelled" | "assigned" | "in_progress" | "on_hold";
 }
 
+interface VendorApplicationSummary {
+  id: string;
+  workOrderId: string | { id?: string; _id?: string };
+  status: string;
+  hasQuotation?: boolean;
+  quotation?: { id?: string; _id?: string } | null;
+}
+
+function getWorkOrderId(value: VendorApplicationSummary["workOrderId"]): string {
+  return typeof value === "string" ? value : (value.id ?? value._id ?? "");
+}
+
 export function VendorOpportunities() {
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
   const [apiOpportunities, setApiOpportunities] = useState<OpportunityRow[]>([]);
   const [appliedWorkOrderIds, setAppliedWorkOrderIds] = useState<Set<string>>(new Set());
+  const [applicationsWithoutQuotes, setApplicationsWithoutQuotes] = useState<Map<string, string>>(
+    new Map(),
+  );
+  const [applicationsLoading, setApplicationsLoading] = useState(true);
+  const [applicationsError, setApplicationsError] = useState<string | null>(null);
+  const [isSubmittingBid, setIsSubmittingBid] = useState(false);
+  const submittingBidRef = useRef(false);
   const [apiLoading, setApiLoading] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
   const { data: vendorProfile } = useVendorProfile();
@@ -81,13 +100,35 @@ export function VendorOpportunities() {
     }
   };
   const loadAppliedWorkOrders = async () => {
+    setApplicationsLoading(true);
+    setApplicationsError(null);
     try {
-      const applications = await apiClient.get<Array<{ workOrderId: string }>>(
+      const applications = await apiClient.get<VendorApplicationSummary[]>(
         "/vendor-applications/mine",
       );
-      setAppliedWorkOrderIds(new Set(applications.map((application) => application.workOrderId)));
-    } catch {
-      // The backend still prevents duplicates if this auxiliary UX check is unavailable.
+      const allApplied = new Set<string>();
+      const resumable = new Map<string, string>();
+      for (const application of applications) {
+        const workOrderId = getWorkOrderId(application.workOrderId);
+        if (!workOrderId) continue;
+        allApplied.add(workOrderId);
+        const hasQuotation = application.hasQuotation ?? Boolean(application.quotation);
+        if (
+          !hasQuotation &&
+          ["submitted", "under_review"].includes(application.status) &&
+          application.id
+        ) {
+          resumable.set(workOrderId, application.id);
+        }
+      }
+      setAppliedWorkOrderIds(allApplied);
+      setApplicationsWithoutQuotes(resumable);
+    } catch (error) {
+      setApplicationsError(
+        error instanceof Error ? error.message : "Unable to check your existing applications.",
+      );
+    } finally {
+      setApplicationsLoading(false);
     }
   };
   useEffect(() => {
@@ -101,7 +142,7 @@ export function VendorOpportunities() {
 
   const filtered = useMemo(() => {
     return apiOpportunities.filter((item) => {
-      if (appliedWorkOrderIds.has(item.id)) return false;
+      if (appliedWorkOrderIds.has(item.id) && !applicationsWithoutQuotes.has(item.id)) return false;
       const matchSearch =
         item.id.toLowerCase().includes(search.toLowerCase()) ||
         item.organization.toLowerCase().includes(search.toLowerCase()) ||
@@ -113,7 +154,14 @@ export function VendorOpportunities() {
         priorityFilter === "all" || item.priority.toLowerCase() === priorityFilter.toLowerCase();
       return matchSearch && matchCategory && matchPriority;
     });
-  }, [apiOpportunities, appliedWorkOrderIds, search, categoryFilter, priorityFilter]);
+  }, [
+    apiOpportunities,
+    appliedWorkOrderIds,
+    applicationsWithoutQuotes,
+    search,
+    categoryFilter,
+    priorityFilter,
+  ]);
 
   const categoryOptions = useMemo(
     () =>
@@ -139,7 +187,14 @@ export function VendorOpportunities() {
     );
 
   const handleSubmitBid = async () => {
-    if (!selectedOpp) return;
+    if (
+      !selectedOpp ||
+      submittingBidRef.current ||
+      applicationsLoading ||
+      applicationsError
+    ) {
+      return;
+    }
     const amount = Number(bidAmount);
     const durationDays = Number(bidDuration);
     if (
@@ -151,16 +206,41 @@ export function VendorOpportunities() {
       toast.error("Enter a valid bid amount and duration.");
       return;
     }
+    submittingBidRef.current = true;
+    setIsSubmittingBid(true);
+    let applicationId = applicationsWithoutQuotes.get(selectedOpp.id);
     try {
-      const application = await apiClient.post<{ id?: string; _id?: string }>(
-        "/vendor-applications",
-        {
-          workOrderId: selectedOpp.id,
-          note: bidNotes || undefined,
-        },
-      );
-      const applicationId = application.id ?? application._id;
-      if (!applicationId) throw new Error("The application was created without an identifier.");
+      if (!applicationId) {
+        const application = await apiClient.post<{
+          id?: string;
+          _id?: string;
+          hasQuotation?: boolean;
+          quotation?: { id?: string; _id?: string } | null;
+        }>(
+          "/vendor-applications",
+          {
+            workOrderId: selectedOpp.id,
+            note: bidNotes || undefined,
+          },
+        );
+        applicationId = application.id ?? application._id;
+        if (!applicationId) throw new Error("The application was created without an identifier.");
+        setAppliedWorkOrderIds((current) => new Set(current).add(selectedOpp.id));
+        setApplicationsWithoutQuotes((current) =>
+          new Map(current).set(selectedOpp.id, applicationId!),
+        );
+        if (application.hasQuotation ?? Boolean(application.quotation)) {
+          toast.success(`A bid already exists for ${displayReference("WO", selectedOpp.id)}`);
+          setApplicationsWithoutQuotes((current) => {
+            const next = new Map(current);
+            next.delete(selectedOpp.id);
+            return next;
+          });
+          await Promise.all([loadVendorOpportunities(), loadAppliedWorkOrders()]);
+          setSelectedOpp(null);
+          return;
+        }
+      }
       await apiClient.post("/quotations", {
         vendorApplicationId: applicationId,
         laborCost: amount,
@@ -170,11 +250,27 @@ export function VendorOpportunities() {
       });
       toast.success(`Bid submitted for ${displayReference("WO", selectedOpp.id)}`);
       setAppliedWorkOrderIds((current) => new Set(current).add(selectedOpp.id));
-      await loadVendorOpportunities();
+      setApplicationsWithoutQuotes((current) => {
+        const next = new Map(current);
+        next.delete(selectedOpp.id);
+        return next;
+      });
+      await Promise.all([loadVendorOpportunities(), loadAppliedWorkOrders()]);
       setSelectedOpp(null);
       setBidNotes("");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Unable to submit bid.");
+      toast.error(
+        applicationId
+          ? "Your application is saved, but the quotation was not submitted. Retry Complete Bid to continue."
+          : error instanceof Error
+            ? error.message
+            : "Unable to submit bid.",
+      );
+      // Keep the dialog open. The application ID is retained so the next attempt
+      // retries only quotation creation instead of creating another application.
+    } finally {
+      submittingBidRef.current = false;
+      setIsSubmittingBid(false);
     }
   };
 
@@ -182,6 +278,19 @@ export function VendorOpportunities() {
     <div className="flex flex-col bg-background min-h-full text-foreground">
       <AppHeader title="Opportunities" hideQuickCreate />
       <div className="p-6 max-w-[1400px] w-full mx-auto space-y-5">
+        {applicationsError && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm"
+          >
+            <span>
+              Unable to check existing applications. Refresh this check before submitting a bid.
+            </span>
+            <Button size="sm" variant="outline" onClick={() => void loadAppliedWorkOrders()}>
+              Retry check
+            </Button>
+          </div>
+        )}
         {/* Top Title Bar */}
         <PageHeader
           className="rounded-xl border border-border"
@@ -286,6 +395,7 @@ export function VendorOpportunities() {
                       <td className="py-4 px-5 text-right">
                         {item.status === "open" ? (
                           <Button
+                            disabled={applicationsLoading || Boolean(applicationsError)}
                             onClick={() => {
                               setSelectedOpp(item);
                               setBidAmount("");
@@ -294,7 +404,7 @@ export function VendorOpportunities() {
                             }}
                             className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[12px] h-8 px-4 rounded-xl shadow-sm"
                           >
-                            Apply Bid
+                            {applicationsWithoutQuotes.has(item.id) ? "Complete Bid" : "Apply Bid"}
                           </Button>
                         ) : (
                           <span className="text-[12px] text-muted-foreground font-medium">
@@ -319,7 +429,12 @@ export function VendorOpportunities() {
       </div>
 
       {/* Bid Modal */}
-      <Dialog open={!!selectedOpp} onOpenChange={() => setSelectedOpp(null)}>
+      <Dialog
+        open={!!selectedOpp}
+        onOpenChange={(open) => {
+          if (!open && !isSubmittingBid) setSelectedOpp(null);
+        }}
+      >
         <DialogContent className="max-w-md bg-card border border-border rounded-2xl text-foreground">
           <DialogHeader>
             <DialogTitle className="text-[16px] font-bold text-foreground">
@@ -371,6 +486,7 @@ export function VendorOpportunities() {
           <DialogFooter className="gap-2">
             <Button
               variant="outline"
+              disabled={isSubmittingBid}
               onClick={() => setSelectedOpp(null)}
               className="rounded-xl text-[13px]"
             >
@@ -378,9 +494,14 @@ export function VendorOpportunities() {
             </Button>
             <Button
               onClick={handleSubmitBid}
+              disabled={isSubmittingBid || applicationsLoading || Boolean(applicationsError)}
               className="bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-[13px] font-bold"
             >
-              Submit Bid
+              {isSubmittingBid
+                ? "Submitting..."
+                : applicationsWithoutQuotes.has(selectedOpp?.id ?? "")
+                  ? "Complete Bid"
+                  : "Submit Bid"}
             </Button>
           </DialogFooter>
         </DialogContent>
