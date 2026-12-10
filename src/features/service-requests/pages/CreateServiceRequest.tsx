@@ -77,7 +77,9 @@ export function CreateServiceRequest({
 
   const [attachments, setAttachments] = useState<AttachmentFile[]>([]);
   const [createdRequestId, setCreatedRequestId] = useState<string | null>(null);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const submitInFlightRef = useRef(false);
 
   useEffect(() => {
     void facilitiesApi
@@ -157,60 +159,80 @@ export function CreateServiceRequest({
     setAttachments((prev) => prev.filter((item) => item.id !== id));
   };
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async (event?: React.FormEvent) => {
+    event?.preventDefault();
+    if (submitInFlightRef.current) return;
 
-    const newErrors: Record<string, string> = {};
-    if (!form.facilityId) newErrors.facilityId = "Please select a facility.";
-    if (!form.locationId) newErrors.locationId = "Please select a location.";
-    if (!form.assetId) newErrors.assetId = "Please select the affected asset.";
-    if (form.title.trim().length < 2)
-      newErrors.title = "Issue title must be at least 2 characters.";
-    if (form.serviceCategory.trim().length < 2)
-      newErrors.serviceCategory = "Please select a category.";
-    if (form.description.trim().length < 5)
-      newErrors.description = "Description must be at least 5 characters.";
+    if (!createdRequestId) {
+      const newErrors: Record<string, string> = {};
+      if (!form.facilityId) newErrors.facilityId = "Please select a facility.";
+      if (!form.locationId) newErrors.locationId = "Please select a location.";
+      if (!form.assetId) newErrors.assetId = "Please select the affected asset.";
+      if (form.title.trim().length < 2)
+        newErrors.title = "Issue title must be at least 2 characters.";
+      if (form.serviceCategory.trim().length < 2)
+        newErrors.serviceCategory = "Please select a category.";
+      if (form.description.trim().length < 5)
+        newErrors.description = "Description must be at least 5 characters.";
 
-    if (Object.keys(newErrors).length > 0) {
-      setErrors(newErrors);
-      toast.error("Please fix the highlighted errors before submitting.");
-      return;
+      if (Object.keys(newErrors).length > 0) {
+        setErrors(newErrors);
+        toast.error("Please fix the highlighted errors before submitting.");
+        return;
+      }
     }
 
     setErrors({});
+    submitInFlightRef.current = true;
     setLoading(true);
+    let requestId = createdRequestId;
     try {
-      const result = await serviceRequestsService.create({
-        ...form,
-        organizationId: user?.organizationId || "",
-        title: form.title.trim(),
-        description: form.description.trim(),
-      });
+      if (!requestId) {
+        const result = await serviceRequestsService.create({
+          ...form,
+          organizationId: user?.organizationId || "",
+          title: form.title.trim(),
+          description: form.description.trim(),
+        });
 
-      const reqId =
-        (result as { id?: string; _id?: string }).id ||
-        (result as { id?: string; _id?: string })._id;
-      if (!reqId) throw new Error("Service request was created without an identifier");
-      if (attachments.length > 0) {
-        await Promise.all(
-          attachments.map((attachment) =>
-            serviceRequestsService.addAttachment(reqId, attachment.id),
-          ),
+        requestId =
+          (result as { id?: string; _id?: string }).id ||
+          (result as { id?: string; _id?: string })._id ||
+          null;
+        if (!requestId) throw new Error("Service request was created without an identifier");
+      }
+
+      for (const attachment of attachments) {
+        await serviceRequestsService.addAttachment(requestId, attachment.id);
+        setAttachments((current) => current.filter((item) => item.id !== attachment.id));
+      }
+
+      setCreatedRequestId(requestId);
+      setAttachmentError(null);
+      toast.success("Service request submitted successfully!");
+    } catch (error) {
+      if (requestId) {
+        setCreatedRequestId(requestId);
+        setAttachmentError(
+          error instanceof Error ? error.message : "One or more attachments could not be linked.",
+        );
+        toast.error(
+          `Request ${displayReference("SR", requestId)} was created, but some attachments failed. Retry to finish attaching them.`,
+        );
+      } else {
+        toast.error(
+          error instanceof Error ? error.message : "Unable to submit service request. Please try again.",
         );
       }
-      setCreatedRequestId(displayReference("SR", reqId));
-      window.setTimeout(() => setCreatedRequestId(null), 3000);
-      toast.success("Service request submitted successfully!");
-    } catch {
-      toast.error("Unable to submit service request. Please try again.");
     } finally {
+      submitInFlightRef.current = false;
       setLoading(false);
     }
   };
 
   const copyTrackingId = () => {
     if (createdRequestId) {
-      navigator.clipboard.writeText(createdRequestId);
+      navigator.clipboard.writeText(displayReference("SR", createdRequestId));
       toast.success("Tracking ID copied to clipboard");
     }
   };
@@ -250,7 +272,7 @@ export function CreateServiceRequest({
                   className="font-mono text-xs gap-1.5 cursor-pointer"
                   onClick={copyTrackingId}
                 >
-                  {createdRequestId}
+                  {displayReference("SR", createdRequestId)}
                   <Copy className="h-3 w-3 text-muted-foreground hover:text-foreground" />
                 </Badge>
               </div>
@@ -282,17 +304,56 @@ export function CreateServiceRequest({
               </div>
             </div>
 
+            {attachmentError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-left text-sm text-destructive"
+              >
+                The request was created, but some attachments are still pending. Retry to finish
+                attaching them.
+                <p className="mt-1 text-xs">{attachmentError}</p>
+                {attachments.length > 0 && (
+                  <ul className="mt-2 list-inside list-disc text-xs">
+                    {attachments.map((attachment) => (
+                      <li key={attachment.id}>{attachment.name}</li>
+                    ))}
+                  </ul>
+                )}
+                <Button className="mt-3" onClick={() => void submit()} disabled={loading}>
+                  {loading ? "Attaching…" : "Retry Attachments"}
+                </Button>
+                <Button
+                  className="ml-2 mt-3"
+                  variant="outline"
+                  disabled={loading}
+                  onClick={() => {
+                    const pendingCount = attachments.length;
+                    setAttachments([]);
+                    setAttachmentError(null);
+                    toast.warning(
+                      `Request submitted. ${pendingCount} remaining attachment(s) were not linked.`,
+                    );
+                  }}
+                >
+                  Continue without attachments
+                </Button>
+              </div>
+            )}
+
             <div className="flex flex-col sm:flex-row justify-center gap-3 pt-2">
               <Button
                 variant="outline"
+                disabled={loading || Boolean(attachmentError)}
                 onClick={() => (embedded && onComplete ? onComplete() : navigate(path))}
               >
                 View All Requests
               </Button>
               <Button
                 variant="default"
+                disabled={loading || Boolean(attachmentError)}
                 onClick={() => {
                   setCreatedRequestId(null);
+                  setAttachmentError(null);
                   setForm({
                     facilityId: "",
                     locationId: "",
@@ -615,7 +676,7 @@ export function CreateServiceRequest({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={loading}>
+            <Button type="submit" disabled={loading || uploadingAttachments}>
               {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Submit Request
             </Button>

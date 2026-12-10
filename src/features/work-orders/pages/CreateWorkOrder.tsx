@@ -28,6 +28,13 @@ import { usePortalPath } from "@/hooks/usePortal";
 import { toast } from "sonner";
 import { uploadFile } from "@/api/uploads.api";
 import { apiClient } from "@/api/client";
+import { displayReference } from "@/utils/display-ids";
+
+interface PendingAttachment {
+  key: string;
+  file: File;
+  uploadedId?: string;
+}
 
 export function CreateWorkOrder({
   embedded = false,
@@ -51,7 +58,8 @@ export function CreateWorkOrder({
   const [technicians, setTechnicians] = useState<Array<{ id: string; name: string }>>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
-  const [attachments, setAttachments] = useState<File[]>([]);
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const [createdWorkOrderId, setCreatedWorkOrderId] = useState<string | null>(null);
 
   const isManager = user?.role === "facility_manager" || user?.role === "admin";
 
@@ -129,55 +137,79 @@ export function CreateWorkOrder({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const missing = [
-      ["title", formData.title],
-      ["description", formData.description],
-      ["facility", formData.facilityId],
-      ["location", formData.locationId],
-      ["asset", formData.assetId],
-      ["category", formData.category],
-      ["priority", formData.priority],
-    ]
-      .filter(([, value]) => !value.trim())
-      .map(([label]) => label);
-    if (missing.length) {
-      setValidationError(
-        `Complete the required fields before creating this work order: ${missing.join(", ")}.`,
-      );
-      return;
-    }
-    if (formData.fulfillmentType === "internal" && !formData.assigneeId) {
-      setValidationError("Select an internal technician before creating this work order.");
-      return;
+    if (!createdWorkOrderId) {
+      const missing = [
+        ["title", formData.title],
+        ["description", formData.description],
+        ["facility", formData.facilityId],
+        ["location", formData.locationId],
+        ["asset", formData.assetId],
+        ["category", formData.category],
+        ["priority", formData.priority],
+      ]
+        .filter(([, value]) => !value.trim())
+        .map(([label]) => label);
+      if (missing.length) {
+        setValidationError(
+          `Complete the required fields before creating this work order: ${missing.join(", ")}.`,
+        );
+        return;
+      }
+      if (formData.fulfillmentType === "internal" && !formData.assigneeId) {
+        setValidationError("Select an internal technician before creating this work order.");
+        return;
+      }
     }
     setValidationError(null);
     setIsLoading(true);
+    let workOrderId = createdWorkOrderId;
     try {
-      const created = await workOrdersService.create({
-        organizationId: user?.organizationId ?? "",
-        facilityId: formData.facilityId,
-        locationId: formData.locationId,
-        assetId: formData.assetId,
-        title: formData.title,
-        description: formData.description,
-        category: formData.category,
-        priority: formData.priority || "medium",
-        dueDate: dueDate?.toISOString(),
-        fulfillmentType: formData.fulfillmentType,
-        assigneeId: formData.fulfillmentType === "internal" ? formData.assigneeId : undefined,
-      });
-      for (const file of attachments) {
-        const uploaded = await uploadFile(file, {
-          purpose: "work-order-attachment",
+      if (!workOrderId) {
+        const created = await workOrdersService.create({
+          organizationId: user?.organizationId ?? "",
           facilityId: formData.facilityId,
+          locationId: formData.locationId,
+          assetId: formData.assetId,
+          title: formData.title,
+          description: formData.description,
+          category: formData.category,
+          priority: formData.priority || "medium",
+          dueDate: dueDate?.toISOString(),
+          fulfillmentType: formData.fulfillmentType,
+          assigneeId: formData.fulfillmentType === "internal" ? formData.assigneeId : undefined,
         });
-        await workOrdersService.addAttachment(created.id, uploaded.id);
+        workOrderId = created.id;
+        setCreatedWorkOrderId(created.id);
+      }
+      for (const attachment of attachments) {
+        let uploadId = attachment.uploadedId;
+        if (!uploadId) {
+          const uploaded = await uploadFile(attachment.file, {
+            purpose: "work-order-attachment",
+            facilityId: formData.facilityId,
+          });
+          uploadId = uploaded.id;
+          setAttachments((current) =>
+            current.map((item) =>
+              item.key === attachment.key ? { ...item, uploadedId: uploadId } : item,
+            ),
+          );
+        }
+        await workOrdersService.addAttachment(workOrderId, uploadId);
+        setAttachments((current) => current.filter((item) => item.key !== attachment.key));
       }
       toast.success("Work order created successfully");
       if (embedded && onComplete) onComplete();
       else navigate(workOrdersPath);
-    } catch {
-      toast.error("Unable to create work order");
+    } catch (error) {
+      if (workOrderId) {
+        setCreatedWorkOrderId(workOrderId);
+        toast.error(
+          `${displayReference("WO", workOrderId)} was created, but one or more attachments failed. Retry to finish attaching them.`,
+        );
+      } else {
+        toast.error(error instanceof Error ? error.message : "Unable to create work order");
+      }
     } finally {
       setIsLoading(false);
     }
@@ -226,6 +258,24 @@ export function CreateWorkOrder({
               : "space-y-6"
           }
         >
+          {createdWorkOrderId && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm"
+            >
+              <p>
+                Work order {displayReference("WO", createdWorkOrderId)} has been created. Retrying
+                will only process the remaining attachments.
+              </p>
+              <Link
+                to={`${workOrdersPath}/${createdWorkOrderId}`}
+                className="mt-1 inline-block font-medium text-primary underline"
+              >
+                Open work order
+              </Link>
+            </div>
+          )}
           {validationError && (
             <div
               role="alert"
@@ -248,6 +298,7 @@ export function CreateWorkOrder({
                     <Label>Facility *</Label>
                     <Select
                       value={formData.facilityId}
+                      disabled={Boolean(createdWorkOrderId)}
                       onValueChange={(value) =>
                         setFormData({ ...formData, facilityId: value, locationId: "", assetId: "" })
                       }
@@ -270,6 +321,7 @@ export function CreateWorkOrder({
                       id="title"
                       placeholder="e.g., HVAC System Failure - Building A"
                       value={formData.title}
+                      disabled={Boolean(createdWorkOrderId)}
                       onChange={(e) => setFormData({ ...formData, title: e.target.value })}
                       required
                       className="bg-secondary"
@@ -281,6 +333,7 @@ export function CreateWorkOrder({
                       id="description"
                       placeholder="Provide detailed description of the issue..."
                       value={formData.description}
+                      disabled={Boolean(createdWorkOrderId)}
                       onChange={(e) =>
                         setFormData({
                           ...formData,
@@ -296,6 +349,7 @@ export function CreateWorkOrder({
                       <Label>Category *</Label>
                       <Select
                         value={formData.category}
+                        disabled={Boolean(createdWorkOrderId)}
                         onValueChange={(value) => setFormData({ ...formData, category: value })}
                       >
                         <SelectTrigger className="bg-secondary">
@@ -314,6 +368,7 @@ export function CreateWorkOrder({
                       <Label>Priority *</Label>
                       <Select
                         value={formData.priority}
+                        disabled={Boolean(createdWorkOrderId)}
                         onValueChange={(value) => setFormData({ ...formData, priority: value })}
                       >
                         <SelectTrigger className="bg-secondary">
@@ -362,7 +417,7 @@ export function CreateWorkOrder({
                     <Label>Location *</Label>
                     <Select
                       value={formData.locationId}
-                      disabled={!formData.facilityId}
+                      disabled={!formData.facilityId || Boolean(createdWorkOrderId)}
                       onValueChange={(value) => setFormData({ ...formData, locationId: value })}
                     >
                       <SelectTrigger className="bg-secondary">
@@ -381,6 +436,7 @@ export function CreateWorkOrder({
                     <Label>Asset *</Label>
                     <Select
                       value={formData.assetId}
+                      disabled={Boolean(createdWorkOrderId)}
                       onValueChange={(value) => setFormData({ ...formData, assetId: value })}
                     >
                       <SelectTrigger className="bg-secondary">
@@ -419,7 +475,9 @@ export function CreateWorkOrder({
                   <div className="border-2 border-dashed border-border rounded-lg p-8 text-center">
                     <Upload className="h-8 w-8 mx-auto text-muted-foreground" />
                     <p className="mt-2 text-sm text-muted-foreground">
-                      Select files to upload after the work order is created
+                      {createdWorkOrderId
+                        ? "Add files to the created work order, then retry to attach them"
+                        : "Select files to upload after the work order is created"}
                     </p>
                     <p className="text-xs text-muted-foreground mt-1">
                       Images up to 10MB; other files up to 50MB
@@ -429,7 +487,17 @@ export function CreateWorkOrder({
                       type="file"
                       multiple
                       className="sr-only"
-                      onChange={(event) => setAttachments(Array.from(event.target.files ?? []))}
+                      onChange={(event) => {
+                        const files = Array.from(event.target.files ?? []);
+                        setAttachments((current) => [
+                          ...current,
+                          ...files.map((file) => ({
+                            key: crypto.randomUUID(),
+                            file,
+                          })),
+                        ]);
+                        event.target.value = "";
+                      }}
                     />
                     <Button
                       type="button"
@@ -442,8 +510,30 @@ export function CreateWorkOrder({
                     </Button>
                     {attachments.length > 0 && (
                       <ul className="mt-4 space-y-1 text-left text-xs text-muted-foreground">
-                        {attachments.map((file) => (
-                          <li key={`${file.name}-${file.size}`}>{file.name}</li>
+                        {attachments.map((attachment) => (
+                          <li
+                            key={attachment.key}
+                            className="flex items-center justify-between gap-2"
+                          >
+                            <span>
+                              {attachment.file.name}
+                              {attachment.uploadedId ? " (uploaded; ready to attach)" : ""}
+                            </span>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              disabled={isLoading}
+                              aria-label={`Remove ${attachment.file.name}`}
+                              onClick={() =>
+                                setAttachments((current) =>
+                                  current.filter((item) => item.key !== attachment.key),
+                                )
+                              }
+                            >
+                              <X className="h-4 w-4" />
+                            </Button>
+                          </li>
                         ))}
                       </ul>
                     )}
@@ -465,6 +555,7 @@ export function CreateWorkOrder({
                       <Label>Execution route</Label>
                       <Select
                         value={formData.fulfillmentType}
+                        disabled={Boolean(createdWorkOrderId)}
                         onValueChange={(value) =>
                           setFormData({
                             ...formData,
@@ -486,6 +577,7 @@ export function CreateWorkOrder({
                         <Label>Internal technician *</Label>
                         <Select
                           value={formData.assigneeId}
+                          disabled={Boolean(createdWorkOrderId)}
                           onValueChange={(value) => setFormData({ ...formData, assigneeId: value })}
                         >
                           <SelectTrigger className="bg-secondary">
@@ -513,6 +605,7 @@ export function CreateWorkOrder({
                         <PopoverTrigger asChild>
                           <Button
                             variant="outline"
+                            disabled={Boolean(createdWorkOrderId)}
                             className={cn(
                               "w-full justify-start text-left font-normal bg-secondary",
                               !dueDate && "text-muted-foreground",
@@ -546,7 +639,7 @@ export function CreateWorkOrder({
                         Creating...
                       </>
                     ) : (
-                      "Create Work Order"
+                      createdWorkOrderId ? "Retry Attachments" : "Create Work Order"
                     )}
                   </Button>
                   <Button
