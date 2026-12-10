@@ -87,36 +87,28 @@ export function isRoleAllowedInPortal(role: UserRole, portal: Portal): boolean {
 /**
  * Base path for a role: /org/facility_manager  or  /vendor/lead
  */
-export function getRoleBasePath(role: UserRole): string {
-  const portalSlug = getPortalSlug({ role });
-  const segment = ROLE_URL_SEGMENT[role];
-  return `/${portalSlug}/${segment}`;
-}
-
-export function getPortalSlug(user: {
+export interface PortalUserIdentity {
   role: UserRole;
   organizationId?: string;
   vendorId?: string;
   organizationSlug?: string;
   vendorSlug?: string;
-}): string {
-  const isVendor = getPortalForRole(user.role) === PORTALS.VENDOR;
-  const inMemorySlug = isVendor ? user.vendorSlug : user.organizationSlug;
-  const storageKey = isVendor ? "maintainpro_vendor_slug" : "maintainpro_organization_slug";
-  const storedSlug = typeof window !== "undefined" ? window.localStorage.getItem(storageKey) : null;
-  return inMemorySlug || storedSlug || "current";
 }
 
-export function buildUserPortalPath(
-  user: {
-    role: UserRole;
-    organizationId?: string;
-    organizationSlug?: string;
-    vendorId?: string;
-    vendorSlug?: string;
-  },
-  segment = "",
-) {
+export function getRoleBasePath(userOrRole: PortalUserIdentity | UserRole): string {
+  const user = typeof userOrRole === "string" ? { role: userOrRole } : userOrRole;
+  const portalSlug = getPortalSlug(user);
+  const segment = ROLE_URL_SEGMENT[user.role];
+  return `/${portalSlug}/${segment}`;
+}
+
+export function getPortalSlug(user: PortalUserIdentity): string {
+  const isVendor = getPortalForRole(user.role) === PORTALS.VENDOR;
+  const inMemorySlug = isVendor ? user.vendorSlug : user.organizationSlug;
+  return inMemorySlug || "current";
+}
+
+export function buildUserPortalPath(user: PortalUserIdentity, segment = "") {
   const base = `/${getPortalSlug(user)}/${ROLE_URL_SEGMENT[user.role]}`;
   if (!segment) return `${base}/dashboard`;
   return `${base}${segment.startsWith("/") ? segment : `/${segment}`}`;
@@ -138,8 +130,9 @@ export function buildPortalPath(roleOrPortal: UserRole | Portal, segment = ""): 
   return `${base}${normalized}`;
 }
 
-export function getDefaultPathForRole(role: UserRole): string {
-  return `/${getPortalSlug({ role })}/${ROLE_URL_SEGMENT[role]}/dashboard`;
+export function getDefaultPathForRole(userOrRole: PortalUserIdentity | UserRole): string {
+  const user = typeof userOrRole === "string" ? { role: userOrRole } : userOrRole;
+  return `/${getPortalSlug(user)}/${ROLE_URL_SEGMENT[user.role]}/dashboard`;
 }
 
 /**
@@ -173,16 +166,25 @@ export function validatePortalAccess(role: UserRole, portal: Portal): boolean {
   return getPortalForRole(role) === portal;
 }
 
-export function getDashboardPath(role: UserRole) {
-  return buildPortalPath(role, "/dashboard");
+export function getDashboardPath(userOrRole: PortalUserIdentity | UserRole) {
+  return buildUserPortalPath(
+    typeof userOrRole === "string" ? { role: userOrRole } : userOrRole,
+    "/dashboard",
+  );
 }
 
-export function getProfilePath(role: UserRole) {
-  return buildPortalPath(role, "/profile");
+export function getProfilePath(userOrRole: PortalUserIdentity | UserRole) {
+  return buildUserPortalPath(
+    typeof userOrRole === "string" ? { role: userOrRole } : userOrRole,
+    "/profile",
+  );
 }
 
-export function getSettingsPath(role: UserRole) {
-  return buildPortalPath(role, "/settings");
+export function getSettingsPath(userOrRole: PortalUserIdentity | UserRole) {
+  return buildUserPortalPath(
+    typeof userOrRole === "string" ? { role: userOrRole } : userOrRole,
+    "/settings",
+  );
 }
 
 /** Legacy compat: getPortalBasePath kept so Sidebar import doesn't break */

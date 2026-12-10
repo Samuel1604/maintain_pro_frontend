@@ -100,7 +100,7 @@ export function RootRedirect() {
   }
 
   if (user) {
-    return <Navigate to={getDefaultPathForRole(user.role)} replace />;
+    return <Navigate to={getDefaultPathForRole(user)} replace />;
   }
 
   return <Navigate to="/login" replace />;
@@ -122,7 +122,7 @@ export function LegacyPortalRedirect({ segment }: LegacyPortalRedirectProps) {
   const path = segment.startsWith("/") ? segment : `/${segment}`;
 
   return (
-    <Navigate to={`${getDefaultPathForRole(user.role).replace("/dashboard", "")}${path}`} replace />
+    <Navigate to={`${getDefaultPathForRole(user).replace("/dashboard", "")}${path}`} replace />
   );
 }
 
@@ -138,7 +138,7 @@ export function LegacyWorkOrderDetailRedirect() {
     return <Navigate to="/login" replace />;
   }
 
-  const base = getDefaultPathForRole(user.role).replace("/dashboard", "");
+  const base = getDefaultPathForRole(user).replace("/dashboard", "");
 
   return <Navigate to={`${base}/work-orders/${id}`} replace />;
 }
@@ -155,7 +155,7 @@ export function LegacyAssetDetailRedirect() {
     return <Navigate to="/login" replace />;
   }
 
-  const base = getDefaultPathForRole(user.role).replace("/dashboard", "");
+  const base = getDefaultPathForRole(user).replace("/dashboard", "");
 
   return <Navigate to={`${base}/assets/${id}`} replace />;
 }

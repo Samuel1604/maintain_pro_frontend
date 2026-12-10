@@ -14,7 +14,7 @@ export default function GuestRoute({ children }: GuestRouteProps) {
   // Unverified users remain on the login page so the verification modal
   // can be shown without giving them full app access.
   if (user && user.isVerified !== false) {
-    return <Navigate to={getDefaultPathForRole(user.role)} replace />;
+    return <Navigate to={getDefaultPathForRole(user)} replace />;
   }
 
   return children;

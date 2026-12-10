@@ -94,7 +94,7 @@ export function CheckoutPage() {
     }
   };
 
-  const portalPath = user ? getDefaultPathForRole(user.role) : null;
+  const portalPath = user ? getDefaultPathForRole(user) : null;
 
   if (successData) {
     return (
@@ -209,7 +209,7 @@ export function CheckoutPage() {
                   <span>{errorMessage}</span>
                 </div>
                 {existingSubscription && user && (
-                  <button type="button" onClick={() => navigate(`${getSettingsPath(user.role)}?tab=billing`)} className="mt-3 ml-6 font-label-sm text-primary underline underline-offset-2 hover:no-underline">
+                  <button type="button" onClick={() => navigate(`${getSettingsPath(user)}?tab=billing`)} className="mt-3 ml-6 font-label-sm text-primary underline underline-offset-2 hover:no-underline">
                     Open Billing settings
                   </button>
                 )}

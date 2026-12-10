@@ -221,7 +221,7 @@ export function PricingPage() {
 
             if (user) {
               if (plan.id === "free") {
-                planActionUrl = getDefaultPathForRole(user.role);
+                planActionUrl = getDefaultPathForRole(user);
                 buttonText = "Go to Portal";
               } else {
                 planActionUrl = `${PUBLIC_ROUTES.CHECKOUT}?plan=${plan.id}&audience=${pricingAudience}&cycle=${billingCycle}`;

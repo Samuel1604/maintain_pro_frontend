@@ -32,11 +32,9 @@ export function AuthInitializer() {
       setUser(user);
       {
         if (user.organizationSlug) {
-          localStorage.setItem("maintainpro_organization_slug", user.organizationSlug);
           useAuthStore.getState().updateUser({ organizationSlug: user.organizationSlug });
         }
         if (user.vendorSlug) {
-          localStorage.setItem("maintainpro_vendor_slug", user.vendorSlug);
           useAuthStore.getState().updateUser({ vendorSlug: user.vendorSlug });
         }
 
@@ -44,10 +42,17 @@ export function AuthInitializer() {
           organizationApi
             .getCurrent()
             .then((profile) => {
+              const activeUser = useAuthStore.getState().user;
+              if (
+                activeUser?.id !== user.id ||
+                activeUser.organizationId !== user.organizationId ||
+                activeUser.vendorId !== user.vendorId
+              ) {
+                return;
+              }
               useAuthStore.getState().setOrganization(profile);
               const slug = (profile as typeof profile & { slug?: string }).slug;
               if (slug) {
-                localStorage.setItem("maintainpro_organization_slug", slug);
                 useAuthStore.getState().updateUser({ organizationSlug: slug });
                 moveLegacyRoute(slug);
               }
@@ -57,9 +62,16 @@ export function AuthInitializer() {
           vendorsApi
             .getCurrent()
             .then((profile) => {
+              const activeUser = useAuthStore.getState().user;
+              if (
+                activeUser?.id !== user.id ||
+                activeUser.organizationId !== user.organizationId ||
+                activeUser.vendorId !== user.vendorId
+              ) {
+                return;
+              }
               const slug = (profile as typeof profile & { slug?: string }).slug;
               if (slug) {
-                localStorage.setItem("maintainpro_vendor_slug", slug);
                 useAuthStore.getState().updateUser({ vendorSlug: slug });
                 moveLegacyRoute(slug);
               }

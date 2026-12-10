@@ -23,7 +23,7 @@ export function PublicNavbar({ activeItem }: PublicNavbarProps) {
   const location = useLocation()
   const user = useAuthStore((state) => state.user)
 
-  const portalPath = user ? getDefaultPathForRole(user.role) : null
+  const portalPath = user ? getDefaultPathForRole(user) : null
 
   useEffect(() => {
     setMobileOpen(false)

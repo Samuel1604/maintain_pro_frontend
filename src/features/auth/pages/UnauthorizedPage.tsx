@@ -4,7 +4,7 @@ import { ErrorPage } from "@/components/feedback/ErrorPage";
 
 export default function UnauthorizedPage() {
   const user = useAuthStore((state) => state.user);
-  const dashboardPath = user ? getDefaultPathForRole(user.role) : "/login";
+  const dashboardPath = user ? getDefaultPathForRole(user) : "/login";
 
   return (
     <ErrorPage

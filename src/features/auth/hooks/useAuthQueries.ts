@@ -39,24 +39,25 @@ function useApplyAuthenticatedSession() {
   ) => {
     // The user object from login/register is the source of truth.
     setUser(user);
+    let sessionUser = user;
     {
-      // In live mode, we can trust the slugs returned from the backend user object
-      if (user.organizationSlug) {
-        localStorage.setItem("maintainpro_organization_slug", user.organizationSlug);
-      }
-      if (user.vendorSlug) {
-        localStorage.setItem("maintainpro_vendor_slug", user.vendorSlug);
-      }
-
       // Also call the endpoints to fetch profile / update store organization/vendor as needed
       if (user.organizationId) {
         await organizationApi
           .getCurrent()
           .then((profile) => {
+            const activeUser = useAuthStore.getState().user;
+            if (
+              activeUser?.id !== user.id ||
+              activeUser.organizationId !== user.organizationId ||
+              activeUser.vendorId !== user.vendorId
+            ) {
+              return;
+            }
             setOrganization(profile);
             const slug = (profile as typeof profile & { slug?: string }).slug;
             if (slug) {
-              localStorage.setItem("maintainpro_organization_slug", slug);
+              sessionUser = { ...sessionUser, organizationSlug: slug };
               updateUser({ organizationSlug: slug });
             }
           })
@@ -65,23 +66,39 @@ function useApplyAuthenticatedSession() {
         await vendorsApi
           .getCurrent()
           .then((profile) => {
+            const activeUser = useAuthStore.getState().user;
+            if (
+              activeUser?.id !== user.id ||
+              activeUser.organizationId !== user.organizationId ||
+              activeUser.vendorId !== user.vendorId
+            ) {
+              return;
+            }
             const slug = (profile as typeof profile & { slug?: string }).slug;
             if (slug) {
-              localStorage.setItem("maintainpro_vendor_slug", slug);
+              sessionUser = { ...sessionUser, vendorSlug: slug };
               updateUser({ vendorSlug: slug });
             }
           })
           .catch(() => undefined);
       }
     }
-    queryClient.setQueryData(authKeys.me, user);
+    const activeUser = useAuthStore.getState().user;
+    if (
+      activeUser?.id !== user.id ||
+      activeUser.organizationId !== user.organizationId ||
+      activeUser.vendorId !== user.vendorId
+    ) {
+      return;
+    }
+    queryClient.setQueryData(authKeys.me, sessionUser);
 
-    if (user.isVerified === false) {
+    if (sessionUser.isVerified === false) {
       openVerificationModal("combined", EMAIL_VERIFICATION_OTP_TTL_SECONDS);
       return;
     }
 
-    navigate(targetPath || getDefaultPathForRole(user.role), { replace: true });
+    navigate(targetPath || getDefaultPathForRole(sessionUser), { replace: true });
   };
 }
 
@@ -182,7 +199,7 @@ export function useVerifyEmail() {
         const updatedUser = { ...currentUser, isVerified: true };
         setUser(updatedUser);
         queryClient.setQueryData(authKeys.me, updatedUser);
-        navigate(getDefaultPathForRole(updatedUser.role), { replace: true });
+        navigate(getDefaultPathForRole(updatedUser), { replace: true });
       }
     },
   });
@@ -208,7 +225,7 @@ export function useVerifyEmailLink() {
         const updatedUser = { ...currentUser, isVerified: true };
         setUser(updatedUser);
         queryClient.setQueryData(authKeys.me, updatedUser);
-        navigate(getDefaultPathForRole(updatedUser.role), { replace: true });
+        navigate(getDefaultPathForRole(updatedUser), { replace: true });
       }
     },
   });

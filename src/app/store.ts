@@ -1,9 +1,22 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 
-import { resolvePortalForRole, type Portal } from "@/app/portal.config";
+import {
+  resolvePortalForRole,
+  type Portal,
+} from "@/app/portal.config";
 import type { User } from "@/types/user.types";
 import type { OrganizationProfile } from "@/features/organization/types/organization.types";
+
+function clearStoredPortalSlugs() {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.removeItem("maintainpro_organization_slug");
+    localStorage.removeItem("maintainpro_vendor_slug");
+  } catch {
+    // These legacy keys are optional; route generation uses the current user object.
+  }
+}
 
 interface AuthStore {
   user: User | null;
@@ -27,12 +40,14 @@ export const useAuthStore = create<AuthStore>()(
       currentPortal: null,
       isHydrated: false,
 
-      setUser: (user) =>
+      setUser: (user) => {
+        clearStoredPortalSlugs();
         set({
           user,
           currentPortal: resolvePortalForRole(user.role),
           isHydrated: true,
-        }),
+        });
+      },
 
       setOrganization: (organization) =>
         set((state) => {
@@ -87,6 +102,7 @@ export const useAuthStore = create<AuthStore>()(
 
       clearUser: () => {
         if (typeof localStorage !== "undefined") {
+          clearStoredPortalSlugs();
           localStorage.removeItem("maintainpro_organization_name");
           localStorage.removeItem("maintainpro_organization_id");
           localStorage.removeItem("maintainpro_auth_storage");

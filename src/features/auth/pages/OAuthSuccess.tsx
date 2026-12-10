@@ -35,7 +35,7 @@ export function OAuthSuccess() {
       return;
     }
 
-    navigate(getDefaultPathForRole(user.role), { replace: true });
+    navigate(getDefaultPathForRole(user), { replace: true });
   }, [isError, isSuccess, navigate, openVerificationModal, setUser, user]);
 
   return <MaintainProAppLoader />;
