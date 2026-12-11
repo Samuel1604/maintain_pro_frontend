@@ -234,7 +234,9 @@ export function CreateServiceRequest({
         );
       } else {
         toast.error(
-          error instanceof Error ? error.message : "Unable to submit service request. Please try again.",
+          error instanceof Error
+            ? error.message
+            : "Unable to submit service request. Please try again.",
         );
       }
     } finally {

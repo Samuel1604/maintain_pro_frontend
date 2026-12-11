@@ -1,10 +1,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 
-import {
-  resolvePortalForRole,
-  type Portal,
-} from "@/app/portal.config";
+import { resolvePortalForRole, type Portal } from "@/app/portal.config";
 import type { User } from "@/types/user.types";
 import type { OrganizationProfile } from "@/features/organization/types/organization.types";
 

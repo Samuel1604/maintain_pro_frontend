@@ -561,7 +561,6 @@ function MaintenanceSummaryView() {
       </div>
     </div>
   );
-
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -804,6 +803,4 @@ function InventoryReportView() {
       </div>
     </div>
   );
-
-
 }

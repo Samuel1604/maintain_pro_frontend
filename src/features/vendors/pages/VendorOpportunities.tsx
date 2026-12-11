@@ -187,12 +187,7 @@ export function VendorOpportunities() {
     );
 
   const handleSubmitBid = async () => {
-    if (
-      !selectedOpp ||
-      submittingBidRef.current ||
-      applicationsLoading ||
-      applicationsError
-    ) {
+    if (!selectedOpp || submittingBidRef.current || applicationsLoading || applicationsError) {
       return;
     }
     const amount = Number(bidAmount);
@@ -216,13 +211,10 @@ export function VendorOpportunities() {
           _id?: string;
           hasQuotation?: boolean;
           quotation?: { id?: string; _id?: string } | null;
-        }>(
-          "/vendor-applications",
-          {
-            workOrderId: selectedOpp.id,
-            note: bidNotes || undefined,
-          },
-        );
+        }>("/vendor-applications", {
+          workOrderId: selectedOpp.id,
+          note: bidNotes || undefined,
+        });
         applicationId = application.id ?? application._id;
         if (!applicationId) throw new Error("The application was created without an identifier.");
         setAppliedWorkOrderIds((current) => new Set(current).add(selectedOpp.id));

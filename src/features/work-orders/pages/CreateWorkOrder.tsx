@@ -638,8 +638,10 @@ export function CreateWorkOrder({
                         <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                         Creating...
                       </>
+                    ) : createdWorkOrderId ? (
+                      "Retry Attachments"
                     ) : (
-                      createdWorkOrderId ? "Retry Attachments" : "Create Work Order"
+                      "Create Work Order"
                     )}
                   </Button>
                   <Button
